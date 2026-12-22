@@ -169,7 +169,7 @@ BACKUP_N=0
 BACKUP_DST=
 SETTINGS_SAVED=
 
-backup() { # move an existing target aside, once-per-run dir
+backup() { # move $1 aside, once-per-run dir; $2 is the origin to record, default $1
   [ -e "$1" ] || [ -L "$1" ] || return 0
   [ -n "$BACKUP_DIR" ] || {
     BACKUP_DIR="$HOME/.yitro-backups/$TS"
@@ -186,10 +186,10 @@ backup() { # move an existing target aside, once-per-run dir
   # The origin is recorded absolute: a relative target (CLAUDE_HOME=relch)
   # is anchored to the directory it was moved from, so --restore puts it
   # back there no matter where it is run from later.
-  origin=$1
+  origin=${2:-$1}
   case "$origin" in /*) ;; *) origin="$PWD/$origin" ;; esac
   BACKUP_N=$((BACKUP_N + 1))
-  BACKUP_DST="$BACKUP_DIR/$(printf '%02d' "$BACKUP_N")-${1##*/}"
+  BACKUP_DST="$BACKUP_DIR/$(printf '%02d' "$BACKUP_N")-${origin##*/}"
   mv "$1" "$BACKUP_DST"
   printf '%s\t%s\n' "${BACKUP_DST##*/}" "$origin" >>"$BACKUP_DIR/MANIFEST"
   echo "backup: $1 -> $BACKUP_DST"
@@ -258,6 +258,17 @@ migrate_config() {
   done
 }
 
+settings_target() { # $1 settings.json; print the file a symlink chain ends at
+  p=$1
+  n=0
+  while [ -L "$p" ] && [ "$n" -lt 40 ]; do
+    l=$(readlink "$p")
+    case "$l" in /*) p=$l ;; *) p="$(dirname -- "$p")/$l" ;; esac
+    n=$((n + 1))
+  done
+  printf '%s\n' "$p"
+}
+
 install_claude() {
   CH="${CLAUDE_HOME:-$HOME/.claude}"
   # Trailing slashes are dropped: `/x/` is the same home as `/x`, but the
@@ -269,8 +280,9 @@ install_claude() {
   retire_legacy "$CH/agents/orca-reviewer.md" agents/orca-reviewer.md
   retire_legacy "$CH/hooks/orca-start-watcher.sh" hooks/orca-start-watcher.sh
   retire_legacy "$CH/scripts/orca-project.sh" scripts/orca-project.sh
-  if [ -f "$CH/settings.json" ] && grep -q orca-start-watcher "$CH/settings.json"; then
-    unwire_claude_hook "$CH/settings.json" orca-start-watcher.sh
+  ST=$(settings_target "$CH/settings.json")
+  if [ -f "$ST" ] && grep -q orca-start-watcher "$ST"; then
+    unwire_claude_hook "$ST" orca-start-watcher.sh
   fi
   mkdir -p "$CH/agents" "$CH/hooks" "$CH/scripts"
   install_one "$YITRO_REPO/agents/yitro.md" "$CH/agents/yitro.md"
@@ -278,7 +290,7 @@ install_claude() {
   install_one "$YITRO_REPO/hooks/yitro-start-watcher.sh" "$CH/hooks/yitro-start-watcher.sh"
   install_one "$YITRO_REPO/scripts/gh-watch.sh" "$CH/scripts/gh-watch.sh"
   install_one "$YITRO_REPO/scripts/yitro-project.sh" "$CH/scripts/yitro-project.sh"
-  wire_claude_hook "$CH/settings.json"
+  wire_claude_hook "$ST"
   install_launcher
 }
 
@@ -308,22 +320,27 @@ wire_claude_hook() {
   # they collapse to its own absolute form, so a separate default install
   # never counts as this one.
   wired=$(jq -nc --arg a "$hook_cmd" --arg b "$CH/hooks/yitro-start-watcher.sh" '[$a,$b] | unique')
+  if [ -f "$1" ] && jq -e --argjson w "$wired" \
+    'any((.hooks.SessionStart // [])[] | objects | .hooks[]? | objects | .command; IN($w[]))' "$1" >/dev/null; then
+    echo "    ok: SessionStart hook already wired"
+    return 0
+  fi
+  if [ ! -w "$(dirname -- "$1")" ]; then
+    echo "    ! cannot write $1 - add this to it under hooks.SessionStart yourself:"
+    echo "    {\"hooks\":[{\"type\":\"command\",\"command\":\"$hook_cmd\"}]}"
+    return 0
+  fi
   created=0
   [ -f "$1" ] || {
     printf '{}' >"$1"
     created=1
   }
-  if jq -e --argjson w "$wired" \
-    'any((.hooks.SessionStart // [])[] | objects | .hooks[]? | objects | .command; IN($w[]))' "$1" >/dev/null; then
-    echo "    ok: SessionStart hook already wired"
-    return 0
-  fi
   # backup() moved it; work on a restored copy. A file we just created has
   # nothing worth backing up.
   if [ "$created" = 0 ] && [ -z "$SETTINGS_SAVED" ]; then
     tmp=$(mktemp)
     cp "$1" "$tmp"
-    backup "$1"
+    backup "$1" "$CH/settings.json"
     mv "$tmp" "$1"
   fi
   tmp=$(mktemp)
@@ -474,10 +491,16 @@ unwire_claude_hook() {
     # untouched settings.json keeps its own formatting byte-for-byte.
     echo "    ok: no $2 SessionStart entry in $1"
   else
+    if [ ! -w "$(dirname -- "$1")" ]; then
+      echo "    ! cannot write $1 - remove this from it under hooks.SessionStart yourself:"
+      echo "    {\"hooks\":[{\"type\":\"command\",\"command\":\"$hook_cmd\"}]}"
+      LEFT=$((LEFT + 1))
+      return 0
+    fi
     if [ "$ACTION" = install ]; then
       tmp=$(mktemp)
       cp "$1" "$tmp"
-      backup "$1"
+      backup "$1" "$CH/settings.json"
       mv "$tmp" "$1"
       SETTINGS_SAVED=1
     fi
@@ -519,9 +542,10 @@ uninstall_claude() {
   remove_installed "$CH/agents/orca-reviewer.md" agents/orca-reviewer.md
   remove_installed "$CH/hooks/orca-start-watcher.sh" hooks/orca-start-watcher.sh
   remove_installed "$CH/scripts/orca-project.sh" scripts/orca-project.sh
-  unwire_claude_hook "$CH/settings.json" yitro-start-watcher.sh
-  if [ -f "$CH/settings.json" ] && grep -q orca-start-watcher "$CH/settings.json"; then
-    unwire_claude_hook "$CH/settings.json" orca-start-watcher.sh
+  ST=$(settings_target "$CH/settings.json")
+  unwire_claude_hook "$ST" yitro-start-watcher.sh
+  if [ -f "$ST" ] && grep -q orca-start-watcher "$ST"; then
+    unwire_claude_hook "$ST" orca-start-watcher.sh
   fi
 }
 
