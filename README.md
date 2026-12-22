@@ -452,6 +452,17 @@ or better on the repository; anything else is surfaced in the digest. A
 project `CLAUDE.md` may still name the handle for the assignment convention;
 that value is the fallback for a session started without the launcher.
 
+**Persistent mode** is on by default, so nobody has to watch the terminal.
+yitro asks a question about an issue or PR as a comment there and mentions
+its owner: the person who labelled or assigned the issue, or mentioned
+yitro on it. It keeps working while it waits, and a reply from someone it
+trusts is the answer. When a task starts, lands or gets blocked, yitro posts
+a short note on its issue or PR. Questions not tied to an issue, such as a
+broken project file, still come in the terminal digest. `HITL`, `on-hold`
+and merges that need your approval wait for a human in both modes. The
+decisions behind the mode are in
+[#84](https://github.com/iQonAi/yitro/issues/84).
+
 ### Project data
 
 `.yitro/project.json`, at the root of the project's repository, tells yitro
