@@ -2048,6 +2048,7 @@ plant_old_orca "$IHL8"
 mkdir -p "$IHL8/dot"
 mv "$IHL8/.claude/settings.json" "$IHL8/dot/settings.json"
 ln -s ../dot/settings.json "$IHL8/.claude/settings.json"
+cp "$IHL8/dot/settings.json" "$INST_TMP/legacy8-settings.before"
 YITRO_STYLE=claude HOME="$IHL8" sh "$INSTALL_SH" </dev/null >/dev/null 2>&1
 RCL8=$?
 wassert 'install: an upgrade over a relative settings.json symlink exits 0' test "$RCL8" -eq 0
@@ -2057,6 +2058,28 @@ wassert 'install: an upgrade over a relative settings.json symlink keeps the oth
   test "$(jq -r .model "$IHL8/.claude/settings.json" 2>/dev/null)" = opus
 wassert 'install: an upgrade over a relative settings.json symlink installs the launcher' \
   test -L "$IHL8/.local/bin/yitro"
+wassert 'install: an upgrade over a relative settings.json symlink keeps it a link to the same file' \
+  bash -c "test -L '$IHL8/.claude/settings.json' && test \"\$(readlink '$IHL8/.claude/settings.json')\" = ../dot/settings.json"
+wassert 'install: an upgrade over a relative settings.json symlink rewrites the file it points to' \
+  bash -c "grep -qF yitro-start-watcher.sh '$IHL8/dot/settings.json' && ! grep -qF orca-start-watcher.sh '$IHL8/dot/settings.json'"
+wassert 'install: an upgrade over a relative settings.json symlink backs up the old content as a plain file' \
+  bash -c "b=\$(ls '$IHL8'/.yitro-backups/*/*-settings.json) && test ! -L \"\$b\" && test -f \"\$b\" && cmp -s '$INST_TMP/legacy8-settings.before' \"\$b\""
+
+IHL21="$INST_TMP/legacy21"
+plant_old_orca "$IHL21"
+mkdir -p "$IHL21/dot"
+mv "$IHL21/.claude/settings.json" "$IHL21/dot/settings.json"
+ln -s "$IHL21/dot/settings.json" "$IHL21/.claude/settings.json"
+cp "$IHL21/dot/settings.json" "$INST_TMP/legacy21-settings.before"
+YITRO_STYLE=claude HOME="$IHL21" sh "$INSTALL_SH" </dev/null >/dev/null 2>&1
+RCL21=$?
+wassert 'install: an upgrade over an absolute settings.json symlink exits 0' test "$RCL21" -eq 0
+wassert 'install: an upgrade over an absolute settings.json symlink keeps it a link to the same file' \
+  bash -c "test -L '$IHL21/.claude/settings.json' && test \"\$(readlink '$IHL21/.claude/settings.json')\" = '$IHL21/dot/settings.json'"
+wassert 'install: an upgrade over an absolute settings.json symlink rewrites the file it points to' \
+  bash -c "grep -qF yitro-start-watcher.sh '$IHL21/dot/settings.json' && ! grep -qF orca-start-watcher.sh '$IHL21/dot/settings.json'"
+wassert 'install: an upgrade over an absolute settings.json symlink backs up the old content as a plain file' \
+  bash -c "b=\$(ls '$IHL21'/.yitro-backups/*/*-settings.json) && test ! -L \"\$b\" && test -f \"\$b\" && cmp -s '$INST_TMP/legacy21-settings.before' \"\$b\""
 
 IHL9="$INST_TMP/legacy9"
 mkdir -p "$IHL9/.claude" "$IHL9/dot"

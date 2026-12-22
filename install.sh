@@ -258,6 +258,17 @@ migrate_config() {
   done
 }
 
+settings_target() { # $1 settings.json; print the file a symlink chain ends at
+  p=$1
+  n=0
+  while [ -L "$p" ] && [ "$n" -lt 40 ]; do
+    l=$(readlink "$p")
+    case "$l" in /*) p=$l ;; *) p="$(dirname -- "$p")/$l" ;; esac
+    n=$((n + 1))
+  done
+  printf '%s\n' "$p"
+}
+
 install_claude() {
   CH="${CLAUDE_HOME:-$HOME/.claude}"
   # Trailing slashes are dropped: `/x/` is the same home as `/x`, but the
@@ -269,8 +280,9 @@ install_claude() {
   retire_legacy "$CH/agents/orca-reviewer.md" agents/orca-reviewer.md
   retire_legacy "$CH/hooks/orca-start-watcher.sh" hooks/orca-start-watcher.sh
   retire_legacy "$CH/scripts/orca-project.sh" scripts/orca-project.sh
-  if [ -f "$CH/settings.json" ] && grep -q orca-start-watcher "$CH/settings.json"; then
-    unwire_claude_hook "$CH/settings.json" orca-start-watcher.sh
+  ST=$(settings_target "$CH/settings.json")
+  if [ -f "$ST" ] && grep -q orca-start-watcher "$ST"; then
+    unwire_claude_hook "$ST" orca-start-watcher.sh
   fi
   mkdir -p "$CH/agents" "$CH/hooks" "$CH/scripts"
   install_one "$YITRO_REPO/agents/yitro.md" "$CH/agents/yitro.md"
@@ -278,7 +290,7 @@ install_claude() {
   install_one "$YITRO_REPO/hooks/yitro-start-watcher.sh" "$CH/hooks/yitro-start-watcher.sh"
   install_one "$YITRO_REPO/scripts/gh-watch.sh" "$CH/scripts/gh-watch.sh"
   install_one "$YITRO_REPO/scripts/yitro-project.sh" "$CH/scripts/yitro-project.sh"
-  wire_claude_hook "$CH/settings.json"
+  wire_claude_hook "$ST"
   install_launcher
 }
 
@@ -519,9 +531,10 @@ uninstall_claude() {
   remove_installed "$CH/agents/orca-reviewer.md" agents/orca-reviewer.md
   remove_installed "$CH/hooks/orca-start-watcher.sh" hooks/orca-start-watcher.sh
   remove_installed "$CH/scripts/orca-project.sh" scripts/orca-project.sh
-  unwire_claude_hook "$CH/settings.json" yitro-start-watcher.sh
-  if [ -f "$CH/settings.json" ] && grep -q orca-start-watcher "$CH/settings.json"; then
-    unwire_claude_hook "$CH/settings.json" orca-start-watcher.sh
+  ST=$(settings_target "$CH/settings.json")
+  unwire_claude_hook "$ST" yitro-start-watcher.sh
+  if [ -f "$ST" ] && grep -q orca-start-watcher "$ST"; then
+    unwire_claude_hook "$ST" orca-start-watcher.sh
   fi
 }
 
