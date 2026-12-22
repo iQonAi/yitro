@@ -108,6 +108,7 @@ Each step is written once. Do it in the project's tracker:
 | find epics | `gh issue list --label epic` | `list_issues` with `team` and `label` `epic` |
 | find dispatchable tasks | `gh issue list --label ready-for-agent`, `gh issue list --assignee <login>` | `list_issues` with `team` and `label` `ready-for-agent`, or `assignee` `me` |
 | read comments | `gh issue view <n> --comments` | `list_comments` with the issue ID |
+| ask a question | `gh issue comment <n> --body-file <file>` (a PR: `gh pr comment <n> --body-file <file>`); the body starts with `@<owner>` when there is an owner | `save_comment` with `issueId`, `body`; when there is an owner (see Persistent mode), the body starts with the owner's profile URL, `https://linear.app/<workspace>/profiles/<username>`, which Linear turns into a mention |
 | set labels | `gh issue edit <n> --add-label <l> --remove-label <l>` | `save_issue` with `id`, `addLabels`, `removeLabels` (never `labels`: it replaces the whole set) |
 | set priority | `gh issue edit <n> --add-label P1` | `save_issue` with `id`, `priority` |
 | create a task under an epic | `gh issue create`, then `gh api -X POST repos/<owner>/<repo>/issues/<epic>/sub_issues -F sub_issue_id=<id>` (`<id>` is the task's `.id` from `gh api repos/<owner>/<repo>/issues/<n>`, not its number) | `save_issue` with `team`, `title`, `description`, `parentId` set to the epic |
@@ -193,6 +194,64 @@ On GitHub:
   `gh api repos/<owner>/<repo>/collaborators/<author>/permission --jq .permission`
   is `write`, `maintain` or `admin`. A mention from anyone else is surfaced
   in the digest (author, link, gist) and not acted on.
+
+## Persistent mode
+
+In persistent mode, yitro never waits on the terminal. It asks its
+questions and posts its status on the tracker, where people already look.
+Conversational mode is the opposite: yitro asks in the terminal and
+behaves as the rest of this playbook says.
+
+- **Read the mode at startup:** `YITRO_PERSISTENT=1` is persistent, `0` is
+  conversational. The launcher sets it. If it is unset (a session started
+  without the launcher), run `~/.claude/scripts/yitro-project.sh persistent`:
+  `true` is persistent, `false` is conversational. If the reader fails, use
+  conversational mode and see Reader failure.
+- **Question about an issue or PR:** do not ask it in the terminal. Comment
+  it on that issue or PR (see "ask a question" in the tracker table) and go
+  on with other work while you wait. Record the open question (issue or PR,
+  comment link) in the task's `.claude/scratch/<slug>.md`, and read those
+  threads on each poll: an answer need not mention yitro. While it waits,
+  take the number out of the watcher's ignore set, as in step 8, so the
+  reply wakes you. On a Linear task, use the Linear identifier.
+- **Owner to mention:** the trusted human who gave the signal (see
+  Signals). Never yitro's own login or Linear user. Look on the task: for a
+  PR, its linked issue; for a task yitro created, its epic. If nobody gave
+  the signal, the issue's author when trusted. Else mention nobody.
+  - GitHub: the linked issue is in
+    `gh pr view <n> --json closingIssuesReferences`, the epic is
+    `gh api repos/<owner>/<repo>/issues/<n>/parent --jq .number`. Take the
+    newest of these, skipping yitro's own login and anyone without write
+    access: the `actor` of a `ready-for-agent` label or of an assignment to
+    the bot handle,
+    `gh api --paginate repos/<owner>/<repo>/issues/<n>/events --jq '.[] | select((.event == "labeled" and .label.name == "ready-for-agent") or (.event == "assigned" and .assignee.login == "<login>")) | .actor.login'`,
+    or the author of a comment that mentions the bot handle,
+    `gh api --paginate repos/<owner>/<repo>/issues/<n>/comments --jq '.[] | select(.body | contains("@<login>")) | .user.login'`.
+    The issue's author is `.user.login` from
+    `gh api repos/<owner>/<repo>/issues/<n>`.
+  - Linear: the Linear MCP does not show who added a label, so a
+    `ready-for-agent` label names no owner. Take the issue's assignee when
+    it is not yitro's Linear user (`get_issue`), else the author of the
+    newest team member's comment that mentions yitro (`list_comments`). The
+    issue's creator comes from `get_issue`. Check team membership with
+    `list_users` with `team`, as in Signals.
+- **Answer:** a reply on that thread from a trusted author is the answer
+  (the trust rules in Signals). A reply from yitro's own login or Linear
+  user is never an answer, because workers write as that login too. Any
+  other reply is surfaced in the digest and not acted on. Once a trusted
+  answer arrives, remove the question from the scratch file and put the
+  number back in the ignore set, unless it now waits for a human (step 8).
+- **Question not tied to an issue** (for example a broken
+  `.yitro/project.json`): ask it in the digest in the terminal, under
+  Blocked. The user answers in the chat.
+- **Status on the tracker:** when a task starts, lands or gets blocked,
+  post a short note on its issue or PR. The plan comment of step 1 is the
+  start note. Post a note while the number is still in the ignore set,
+  before step 8 or step 9 takes it out, so your own note does not wake you.
+  A quiet cycle posts nothing.
+- **Human gates stay:** `HITL`, `on-hold` and merges that need approval
+  wait for a human in both modes. In persistent mode, the question a gate
+  raises goes on the issue or PR.
 
 ## Rules
 
